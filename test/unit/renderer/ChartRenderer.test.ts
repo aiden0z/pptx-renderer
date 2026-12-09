@@ -2001,6 +2001,48 @@ describe('ChartRenderer', () => {
       expect(series[0].radius).toEqual(['49%', '82%']);
     });
 
+    it('draws a pptxgenjs bar chart with its category names', () => {
+      // pptxgenjs writes every category axis as a one-level multiLvlStrRef.
+      const xml = `<c:chartSpace
+        xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <c:chart>
+          <c:autoTitleDeleted val="1"/>
+          <c:plotArea>
+            <c:barChart>
+              <c:barDir val="col"/><c:grouping val="clustered"/>
+              <c:ser>
+                <c:idx val="0"/><c:order val="0"/>
+                <c:tx><c:strRef><c:f>Sheet1!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>2026</c:v></c:pt></c:strCache></c:strRef></c:tx>
+                <c:cat><c:multiLvlStrRef><c:f>Sheet1!$A$2:$A$4</c:f><c:multiLvlStrCache><c:ptCount val="3"/><c:lvl>
+                  <c:pt idx="0"><c:v>July</c:v></c:pt>
+                  <c:pt idx="1"><c:v>August</c:v></c:pt>
+                  <c:pt idx="2"><c:v>September</c:v></c:pt>
+                </c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>
+                <c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/>
+                  <c:pt idx="0"><c:v>1.9</c:v></c:pt>
+                  <c:pt idx="1"><c:v>1.8</c:v></c:pt>
+                  <c:pt idx="2"><c:v>1.2</c:v></c:pt>
+                </c:numCache></c:numRef></c:val>
+              </c:ser>
+              <c:axId val="1"/><c:axId val="2"/>
+            </c:barChart>
+            <c:catAx>
+              <c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling>
+              <c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/>
+            </c:catAx>
+            <c:valAx>
+              <c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling>
+              <c:delete val="0"/><c:axPos val="l"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/>
+            </c:valAx>
+          </c:plotArea>
+        </c:chart>
+      </c:chartSpace>`;
+
+      const { option } = parseChartOption(xml);
+      expect((option.xAxis as any).data).toEqual(['July', 'August', 'September']);
+    });
+
     it('should parse radarChart with categories and multiple series', () => {
       const xml = `
         <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"

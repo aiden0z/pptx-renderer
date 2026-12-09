@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Chart categories written as a `c:multiLvlStrRef` now show. pptxgenjs writes every category axis
+  this way, so its charts drew no category names; multi-level axes show their innermost level (#63).
+
 ### Documentation
 
 - Complete v1.4.0 API, security, visibility/background ownership, and validation guidance;

@@ -36,10 +36,18 @@ function isCachePointInRange(idx: number | undefined, pointLimit: number): idx i
   );
 }
 
-/** Reference caches win when populated; empty/missing caches may use inline data. */
+/**
+ * Reference caches win when populated; empty/missing caches may use inline data.
+ * A multi-level string reference reads its first level, the innermost labels, which is
+ * the only level for one-level categories written this way (pptxgenjs writes every
+ * category axis so).
+ */
 function resolveDataCache(refNode: SafeXmlNode, kind: 'str' | 'num'): SafeXmlNode {
   const candidates = [
     refNode.child(`${kind}Ref`).child(`${kind}Cache`),
+    ...(kind === 'str'
+      ? [refNode.child('multiLvlStrRef').child('multiLvlStrCache').child('lvl')]
+      : []),
     refNode.child(`${kind}Lit`),
     refNode.child(`${kind}Cache`),
   ];
