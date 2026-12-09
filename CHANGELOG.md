@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Chart number formats keep the literal text around the digits (`$0.0"B"` shows `$1.8B`, not
+  `1.8`), currency brackets, scaling commas, the zero section and fixed decimals (`0.00` shows
+  `42.50`). A quoted or escaped `%` is literal text (#61).
+
 ### Documentation
 
 - Complete v1.4.0 API, security, visibility/background ownership, and validation guidance;

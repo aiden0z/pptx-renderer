@@ -4288,9 +4288,9 @@ describe('ChartRenderer', () => {
       const series = (option.series as any[])?.[0];
       const formatter = series?.label?.formatter;
       expect(typeof formatter).toBe('function');
-      // 42.5 with format "0.00" → "42.5" (trailing zero stripped by parseFloat)
+      // 42.5 with format "0.00" → "42.50": "0" placeholders always show their digit, as in Office
       const result = formatter({ value: 42.5 });
-      expect(result).toBe('42.5');
+      expect(result).toBe('42.50');
     });
 
     it('should format integer values with formatCode "#,##0"', () => {
@@ -4486,6 +4486,20 @@ describe('ChartRenderer', () => {
 
       const series = (parseChartOption(xml).option.series as any[])[0];
       expect(series.label.formatter({ value: 4120 })).toBe('4,120');
+    });
+
+    it('keeps the literal text of a label numFmt', () => {
+      const xml = buildLabelChartXml({
+        chartType: 'barChart',
+        plotDLbls: `<c:dLbls>
+          <c:numFmt formatCode="$0.0&quot;B&quot;" sourceLinked="0"/>
+          <c:showVal val="1"/>
+        </c:dLbls>`,
+        values: [1.8, 1.2],
+      });
+
+      const series = (parseChartOption(xml).option.series as any[])[0];
+      expect(series.label.formatter({ value: 1.8 })).toBe('$1.8B');
     });
 
     it('keeps the source format when the label numFmt is source-linked', () => {
@@ -5030,9 +5044,9 @@ describe('ChartRenderer', () => {
       // The axis label should have a formatter function
       expect(yAxis?.axisLabel?.formatter).toBeDefined();
       expect(typeof yAxis.axisLabel.formatter).toBe('function');
-      // Test the formatter: 42.5 with "0.00" → "42.5"
+      // Test the formatter: 42.5 with "0.00" → "42.50"
       const result = yAxis.axisLabel.formatter(42.5);
-      expect(result).toBe('42.5');
+      expect(result).toBe('42.50');
     });
   });
 

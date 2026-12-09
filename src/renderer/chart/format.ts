@@ -111,59 +111,106 @@ function splitFormatSections(formatCode: string): string[] {
   return sections;
 }
 
-function normalizeNumericFormatSection(section: string): string {
-  const withoutDirectives = section.replace(/\[[^\]]+\]/g, '');
-  let normalized = '';
+const FORMAT_COLOR = /^(black|blue|cyan|green|magenta|red|white|yellow|color\d{1,2})$/i;
+const DIGIT_PLACEHOLDER = /[0#?]/;
 
-  for (let i = 0; i < withoutDirectives.length; i++) {
-    const ch = withoutDirectives[i];
-
-    if (ch === '"') {
-      i++;
-      while (i < withoutDirectives.length && withoutDirectives[i] !== '"') i++;
-      continue;
-    }
-
-    if (ch === '\\') {
-      if (i + 1 < withoutDirectives.length) normalized += withoutDirectives[++i];
-      continue;
-    }
-
-    if (ch === '_' || ch === '*') {
-      i++;
-      continue;
-    }
-
-    normalized += ch;
-  }
-
-  return normalized.trim();
+function countZeros(placeholders: string): number {
+  return placeholders.replace(/[^0]/g, '').length;
 }
 
+/**
+ * Formats a number with an Office number format: digit placeholders (`0 # ?`), the decimal
+ * point, grouping and scaling commas, percent, the negative and zero sections, and the
+ * literal text around the digits (`"…"`, `\x`, `$` and other symbols, `[$€-407]` currency).
+ * Returns undefined for formats it does not cover (dates and times, scientific notation,
+ * fractions, text, conditions), so the caller keeps its older handling for those.
+ */
 function formatOfficeNumber(value: number, formatCode: string): string | undefined {
   const sections = splitFormatSections(formatCode);
-  const useNegativeSection = value < 0 && sections.length > 1;
-  const section = useNegativeSection ? sections[1] : sections[0];
-  const normalized = normalizeNumericFormatSection(section);
+  let section = sections[0];
+  let sign = '';
+  if (value < 0 && sections.length > 1) section = sections[1];
+  else if (value === 0 && sections.length > 2) section = sections[2];
+  else if (value < 0) sign = '-';
 
-  if (!/[#0]/.test(normalized) || (!normalized.includes(',') && sections.length === 1)) {
-    return undefined;
+  let before = '';
+  let after = '';
+  let placeholders: string | undefined;
+  let percent = 0;
+
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i];
+    let literal: string;
+
+    if (ch === '"') {
+      const end = section.indexOf('"', i + 1);
+      const stop = end < 0 ? section.length : end;
+      literal = section.slice(i + 1, stop);
+      i = stop;
+    } else if (ch === '\\') {
+      literal = section[++i] ?? '';
+    } else if (ch === '_') {
+      // A space as wide as the next character (alignment padding).
+      i++;
+      literal = ' ';
+    } else if (ch === '*') {
+      // Repeat the next character to fill the cell: nothing to fill in a chart.
+      i++;
+      continue;
+    } else if (ch === '[') {
+      const end = section.indexOf(']', i);
+      if (end < 0) return undefined;
+      const directive = section.slice(i + 1, end);
+      i = end;
+      if (FORMAT_COLOR.test(directive)) continue;
+      if (!directive.startsWith('$')) return undefined; // conditions, elapsed time
+      literal = directive.slice(1).split('-')[0];
+    } else if (
+      DIGIT_PLACEHOLDER.test(ch) ||
+      (ch === '.' && DIGIT_PLACEHOLDER.test(section[i + 1] ?? ''))
+    ) {
+      // One run of digits only: a second one is a fraction or an exponent.
+      if (placeholders !== undefined) return undefined;
+      let end = i;
+      while (end < section.length && /[0#?.,]/.test(section[end])) end++;
+      placeholders = section.slice(i, end);
+      i = end - 1;
+      continue;
+    } else if (ch === '@' || /[A-Za-z]/.test(ch)) {
+      return undefined; // text, dates and times, scientific notation, General
+    } else {
+      if (ch === '%') percent++;
+      literal = ch;
+    }
+
+    if (placeholders === undefined) before += literal;
+    else after += literal;
   }
 
-  const decimalMatch = normalized.match(/\.(0+|#+)/);
-  const decimals = decimalMatch ? decimalMatch[1].length : 0;
-  const useThousands = normalized.includes(',');
-  const numericValue = useNegativeSection ? Math.abs(value) : value;
-  const formatted = numericValue.toLocaleString('en-US', {
-    useGrouping: useThousands,
-    minimumFractionDigits: decimalMatch?.[1].includes('0') ? decimals : 0,
-    maximumFractionDigits: decimals,
-  });
+  if (placeholders === undefined) return `${sign}${before}${after}`.trim();
 
-  if (!useNegativeSection) return formatted;
-  if (normalized.includes('(') && normalized.includes(')')) return `(${formatted})`;
-  if (normalized.includes('-')) return `-${formatted}`;
-  return formatted;
+  // Commas at the end of the digits, or just before the decimal point, divide by 1000 each.
+  let thousands = 0;
+  const digits = placeholders.replace(/,+(?=\.|$)/, (commas) => {
+    thousands = commas.length;
+    return '';
+  });
+  const point = digits.indexOf('.');
+  const integerPart = point < 0 ? digits : digits.slice(0, point);
+  const fractionPart = point < 0 ? '' : digits.slice(point + 1).replace(/,/g, '');
+  const maxFraction = Math.min(fractionPart.length, 20);
+
+  let number = ((Math.abs(value) * 100 ** percent) / 1000 ** thousands).toLocaleString('en-US', {
+    useGrouping: integerPart.includes(','),
+    minimumIntegerDigits: Math.min(Math.max(countZeros(integerPart), 1), 21),
+    minimumFractionDigits: Math.min(countZeros(fractionPart), maxFraction),
+    maximumFractionDigits: maxFraction,
+  });
+  // Without a 0 before the point, a lone leading zero is not shown (".5", or nothing for 0).
+  if (countZeros(integerPart) === 0 && number.startsWith('0')) number = number.slice(1);
+  if (point >= 0 && fractionPart === '') number += '.';
+
+  return `${sign}${before}${number}${after}`.trim();
 }
 
 export function formatValue(value: number, formatCode: string | undefined): string {
@@ -172,15 +219,16 @@ export function formatValue(value: number, formatCode: string | undefined): stri
     return parseFloat(value.toFixed(2)).toString();
   }
 
-  if (formatCode.includes('%')) {
+  const officeNumber = formatOfficeNumber(value, formatCode);
+  if (officeNumber !== undefined) return officeNumber;
+
+  // Only an unquoted, unescaped % is the percent operator.
+  if (formatCode.replace(/"[^"]*"|\\./g, '').includes('%')) {
     const match = formatCode.match(/0\.(0+)%/);
     const decimals = match ? match[1].length : 0;
     const pctValue = value * 100;
     return `${pctValue.toFixed(decimals)}%`;
   }
-
-  const officeNumber = formatOfficeNumber(value, formatCode);
-  if (officeNumber !== undefined) return officeNumber;
 
   const decMatch = formatCode.match(/\.(0+|#+)/);
   if (decMatch) {
