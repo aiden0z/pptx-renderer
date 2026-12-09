@@ -2001,6 +2001,45 @@ describe('ChartRenderer', () => {
       expect(series[0].radius).toEqual(['49%', '82%']);
     });
 
+    it('should draw doughnut data labels on the ring', () => {
+      const xml = `
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <c:chart>
+            <c:plotArea>
+              <c:doughnutChart>
+                <c:ser>
+                  <c:idx val="0"/><c:order val="0"/>
+                  <c:dLbls>
+                    <c:dLbl><c:idx val="1"/><c:showVal val="1"/><c:showPercent val="0"/></c:dLbl>
+                    <c:showVal val="0"/><c:showPercent val="1"/>
+                  </c:dLbls>
+                  <c:cat>
+                    <c:strRef><c:strCache><c:ptCount val="2"/>
+                      <c:pt idx="0"><c:v>A</c:v></c:pt>
+                      <c:pt idx="1"><c:v>B</c:v></c:pt>
+                    </c:strCache></c:strRef>
+                  </c:cat>
+                  <c:val>
+                    <c:numRef><c:numCache><c:ptCount val="2"/>
+                      <c:pt idx="0"><c:v>40</c:v></c:pt>
+                      <c:pt idx="1"><c:v>60</c:v></c:pt>
+                    </c:numCache></c:numRef>
+                  </c:val>
+                </c:ser>
+                <c:holeSize val="50"/>
+              </c:doughnutChart>
+            </c:plotArea>
+          </c:chart>
+        </c:chartSpace>`;
+
+      const { option } = parseChartOption(xml);
+      const series = (option.series as any[])[0];
+      // A doughnut has no c:dLblPos; PowerPoint draws its labels on the ring.
+      expect(series.label.position).toBe('inside');
+      expect(series.data[1].label.position).toBe('inside');
+    });
+
     it('should parse radarChart with categories and multiple series', () => {
       const xml = `
         <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"

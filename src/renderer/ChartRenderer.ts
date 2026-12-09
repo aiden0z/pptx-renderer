@@ -595,6 +595,7 @@ function buildPieLabelOption(
   cfg: DataLabelConfig | undefined,
   formatCode: string | undefined,
   seriesName: string,
+  isDoughnut = false,
 ): Record<string, unknown> | undefined {
   if (!cfg || !dataLabelShowsContent(cfg)) return undefined;
   const labelCfg = cfg;
@@ -614,7 +615,8 @@ function buildPieLabelOption(
     fontSize: labelCfg.fontSize ?? 10,
     ...(labelCfg.bold === true ? { fontWeight: 'bold' as const } : {}),
     ...(labelCfg.color ? { color: labelCfg.color } : {}),
-    position: mapPieLabelPosition(labelCfg.position),
+    // A doughnut has no label position: PowerPoint always draws its labels on the ring.
+    position: isDoughnut ? 'inside' : mapPieLabelPosition(labelCfg.position),
     ...dataLabelBoxProps(labelCfg),
   };
   return labelCfg.fontSize !== undefined ? markExplicitFontSize(label) : label;
@@ -1294,12 +1296,22 @@ function buildPieChartOption(
       if (override?.deleted) {
         item.label = { show: false };
       } else if (override && dataLabelShowsContent(pointLabel)) {
-        item.label = buildPieLabelOption(pointLabel, meta.series.formatCode, meta.series.name);
+        item.label = buildPieLabelOption(
+          pointLabel,
+          meta.series.formatCode,
+          meta.series.name,
+          isDoughnut,
+        );
       }
       return item;
     });
 
-    const label = buildPieLabelOption(meta.sharedLabels, meta.series.formatCode, meta.series.name);
+    const label = buildPieLabelOption(
+      meta.sharedLabels,
+      meta.series.formatCode,
+      meta.series.name,
+      isDoughnut,
+    );
     const hasLeaderLines =
       Boolean(meta.sharedLabels?.showLeaderLines) ||
       [...meta.pointOverrides.values()].some((cfg) => cfg.showLeaderLines === true);
