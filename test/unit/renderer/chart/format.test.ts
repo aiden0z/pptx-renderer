@@ -77,4 +77,40 @@ describe('chart format helpers', () => {
     expect(formatValue(1234567, officeFormat)).toBe('1,234,567');
     expect(formatValue(-1234567, officeFormat)).toBe('(1,234,567)');
   });
+  it('keeps the literal text around the digits of an Office number format', () => {
+    expect(formatValue(1.8, '$0.0"B"')).toBe('$1.8B');
+    expect(formatValue(-1.8, '$0.0"B"')).toBe('-$1.8B');
+    expect(formatValue(42, '0" pts"')).toBe('42 pts');
+    expect(formatValue(7, '\\+0')).toBe('+7');
+    expect(formatValue(1234.567, '[$€-407]#,##0.00')).toBe('€1,234.57');
+    expect(formatValue(1234.5, '#,##0.00\\ [$€-1]')).toBe('1,234.50 €');
+  });
+
+  it('treats only an unquoted, unescaped % as the percent operator (#61)', () => {
+    expect(formatValue(95.2, '0.0"%"')).toBe('95.2%');
+    expect(formatValue(100, '0.0"%"')).toBe('100.0%');
+    expect(formatValue(95.2, '0.0\\%')).toBe('95.2%');
+    expect(formatValue(0.952, '0.0%')).toBe('95.2%');
+  });
+
+  it('scales by a thousand for each comma after the digits', () => {
+    expect(formatValue(13_000_000, '#,##0,,"M"')).toBe('13M');
+    expect(formatValue(68_400, '$#,##0.0,"K"')).toBe('$68.4K');
+  });
+
+  it('pads fixed decimals and drops a leading zero only when the format has no 0 before the point', () => {
+    expect(formatValue(42.5, '0.00')).toBe('42.50');
+    expect(formatValue(0.5, '#.00')).toBe('.50');
+    expect(formatValue(0.5, '0.0#')).toBe('0.5');
+    expect(formatValue(0.125, '0.0#')).toBe('0.13');
+  });
+
+  it('uses the zero section and accounting padding', () => {
+    const accounting = '_($* #,##0_);_($* (#,##0);_($* "-"??_);_(@_)';
+
+    expect(formatValue(1234, accounting)).toBe('$1,234');
+    expect(formatValue(-1234, accounting)).toBe('$(1,234)');
+    expect(formatValue(0, accounting)).toBe('$-');
+    expect(formatValue(0, '0;-0;"none"')).toBe('none');
+  });
 });
