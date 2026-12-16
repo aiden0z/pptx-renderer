@@ -251,21 +251,36 @@ function parseStretchDibits(
   const topDown = biHeight < 0;
 
   const imageData = new ImageData(width, height);
+  const out = imageData.data;
 
+  // Per MS-WMF / BITMAPINFOHEADER, the 4th byte of 32-bit BI_RGB is reserved (BGRX)
+  // and zero-filled by Windows GDI / Office. Only treat it as alpha when at least one
+  // pixel carries a non-zero alpha byte; otherwise render the bitmap opaque.
+  let useSourceAlpha = false;
+  if (biBitCount === 32) {
+    for (let i = 3; i < bitsData.length; i += 4) {
+      if (bitsData[i] !== 0) {
+        useSourceAlpha = true;
+        break;
+      }
+    }
+  }
+
+  const dstRowBytes = width * 4;
   for (let y = 0; y < height; y++) {
     const srcRow = topDown ? y : height - 1 - y;
-    const srcOffset = srcRow * rowStride;
-    const dstOffset = y * width * 4;
+    let srcIdx = srcRow * rowStride;
+    let dstIdx = y * dstRowBytes;
+    const dstEnd = dstIdx + dstRowBytes;
 
-    for (let x = 0; x < width; x++) {
-      const srcIdx = srcOffset + x * bytesPerPixel;
-      if (srcIdx + bytesPerPixel > bitsData.length) break;
-
+    while (dstIdx < dstEnd) {
       // DIB stores BGR(A)
-      imageData.data[dstOffset + x * 4 + 0] = bitsData[srcIdx + 2]; // R
-      imageData.data[dstOffset + x * 4 + 1] = bitsData[srcIdx + 1]; // G
-      imageData.data[dstOffset + x * 4 + 2] = bitsData[srcIdx + 0]; // B
-      imageData.data[dstOffset + x * 4 + 3] = biBitCount === 32 ? bitsData[srcIdx + 3] : 255;
+      out[dstIdx] = bitsData[srcIdx + 2]; // R
+      out[dstIdx + 1] = bitsData[srcIdx + 1]; // G
+      out[dstIdx + 2] = bitsData[srcIdx]; // B
+      out[dstIdx + 3] = useSourceAlpha ? bitsData[srcIdx + 3] : 255;
+      srcIdx += bytesPerPixel;
+      dstIdx += 4;
     }
   }
 
