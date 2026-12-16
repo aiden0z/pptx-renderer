@@ -160,17 +160,29 @@ function buildRawPdfComment(pdfData: Uint8Array): Uint8Array {
 }
 
 /**
- * Build an EMR_STRETCHDIBITS record with a small uncompressed 24-bit bitmap.
+ * Build an EMR_STRETCHDIBITS record with an uncompressed 24-bit or 32-bit BI_RGB bitmap.
  */
-function buildStretchDibitsRecord(width: number, height: number, bpp: 24 | 32): Uint8Array {
+function buildStretchDibitsRecord(
+  width: number,
+  height: number,
+  bpp: 24 | 32,
+  options?: {
+    topDown?: boolean;
+    alphaAt?: (x: number, y: number) => number;
+    bmiSize?: number;
+    trailingBits?: Uint8Array;
+  },
+): Uint8Array {
   const bytesPerPixel = bpp / 8;
   const rowStride = Math.ceil((width * bytesPerPixel) / 4) * 4;
   const bitmapDataSize = rowStride * height;
-  const bmiSize = 40; // BITMAPINFOHEADER
+  const trailingLen = options?.trailingBits?.length ?? 0;
+  const cbBitsSrc = bitmapDataSize + trailingLen;
+  const bmiSize = options?.bmiSize ?? 40; // BITMAPINFOHEADER by default
 
   const offBmiSrc = 80; // standard offset after STRETCHDIBITS fields
   const offBitsSrc = offBmiSrc + bmiSize;
-  const recordSize = offBitsSrc + bitmapDataSize;
+  const recordSize = offBitsSrc + cbBitsSrc;
   const paddedSize = Math.ceil(recordSize / 4) * 4;
   const buf = new Uint8Array(paddedSize);
 
@@ -182,15 +194,15 @@ function buildStretchDibitsRecord(width: number, height: number, bpp: 24 | 32): 
   writeU32(buf, 48, offBmiSrc);
   writeU32(buf, 52, bmiSize);
   writeU32(buf, 56, offBitsSrc);
-  writeU32(buf, 60, bitmapDataSize);
+  writeU32(buf, 60, cbBitsSrc);
 
   // BITMAPINFOHEADER at offBmiSrc
-  writeU32(buf, offBmiSrc, 40);          // biSize
-  writeI32(buf, offBmiSrc + 4, width);   // biWidth
-  writeI32(buf, offBmiSrc + 8, height);  // biHeight (positive = bottom-up)
-  writeU16(buf, offBmiSrc + 12, 1);      // biPlanes
-  writeU16(buf, offBmiSrc + 14, bpp);    // biBitCount
-  writeU32(buf, offBmiSrc + 16, 0);      // biCompression = BI_RGB
+  writeU32(buf, offBmiSrc, bmiSize);                              // biSize
+  writeI32(buf, offBmiSrc + 4, width);                            // biWidth
+  writeI32(buf, offBmiSrc + 8, options?.topDown ? -height : height); // biHeight
+  writeU16(buf, offBmiSrc + 12, 1);                               // biPlanes
+  writeU16(buf, offBmiSrc + 14, bpp);                             // biBitCount
+  writeU32(buf, offBmiSrc + 16, 0);                               // biCompression = BI_RGB
 
   // Bitmap pixel data: fill with a recognizable pattern
   // Row 0 (bottom in bottom-up): red, Row 1: green, etc.
@@ -201,8 +213,12 @@ function buildStretchDibitsRecord(width: number, height: number, bpp: 24 | 32): 
       buf[idx + 0] = (y * 50) & 0xff; // B
       buf[idx + 1] = (x * 50) & 0xff; // G
       buf[idx + 2] = 255;              // R
-      if (bpp === 32) buf[idx + 3] = 200; // A
+      if (bpp === 32) buf[idx + 3] = options?.alphaAt ? options.alphaAt(x, y) : 200; // A
     }
+  }
+
+  if (options?.trailingBits) {
+    buf.set(options.trailingBits, offBitsSrc + bitmapDataSize);
   }
 
   return buf;
@@ -410,6 +426,104 @@ describe('parseEmfContent', () => {
         expect(result.imageData.height).toBe(2);
         // Alpha should come from source (200)
         expect(result.imageData.data[3]).toBe(200);
+      }
+    });
+
+    it('treats 32-bit BI_RGB BGRX bitmap with all-zero 4th bytes as opaque (bottom-up)', () => {
+      const dib = buildStretchDibitsRecord(3, 2, 32, { alphaAt: () => 0 });
+      const emf = concat(buildEmfHeader(), dib, buildEofRecord());
+
+      const result = parseEmfContent(emf);
+      expect(result.type).toBe('bitmap');
+      if (result.type === 'bitmap') {
+        expect(result.imageData.width).toBe(3);
+        expect(result.imageData.height).toBe(2);
+        for (let i = 3; i < result.imageData.data.length; i += 4) {
+          expect(result.imageData.data[i]).toBe(255);
+        }
+        // Bottom-up: DIB row y=1 becomes ImageData row 0 (B=50, G=0, R=255)
+        expect(Array.from(result.imageData.data.slice(0, 4))).toEqual([255, 0, 50, 255]);
+        // DIB row y=0, x=2 becomes ImageData row 1, x=2 (B=0, G=100, R=255)
+        const lastPx = (1 * 3 + 2) * 4;
+        expect(Array.from(result.imageData.data.slice(lastPx, lastPx + 4))).toEqual([
+          255, 100, 0, 255,
+        ]);
+      }
+    });
+
+    it('treats 32-bit BI_RGB BGRX bitmap with all-zero 4th bytes as opaque (top-down)', () => {
+      const dib = buildStretchDibitsRecord(2, 2, 32, { topDown: true, alphaAt: () => 0 });
+      const emf = concat(buildEmfHeader(), dib, buildEofRecord());
+
+      const result = parseEmfContent(emf);
+      expect(result.type).toBe('bitmap');
+      if (result.type === 'bitmap') {
+        for (let i = 3; i < result.imageData.data.length; i += 4) {
+          expect(result.imageData.data[i]).toBe(255);
+        }
+        // Top-down: DIB row y=0 becomes ImageData row 0 (B=0, G=0, R=255)
+        expect(Array.from(result.imageData.data.slice(0, 4))).toEqual([255, 0, 0, 255]);
+        // DIB row y=1, x=1 becomes ImageData row 1, x=1 (B=50, G=50, R=255)
+        const lastPx = (1 * 2 + 1) * 4;
+        expect(Array.from(result.imageData.data.slice(lastPx, lastPx + 4))).toEqual([
+          255, 50, 50, 255,
+        ]);
+      }
+    });
+
+    it('preserves mixed transparent and non-zero alpha in 32-bit BI_RGB BGRA bitmaps', () => {
+      // Bottom-up 2x2: DIB row y=1 (top in ImageData) is transparent (alpha=0);
+      // DIB row y=0 (bottom in ImageData) has translucent (0x80) and opaque (0xff) pixels.
+      const dib = buildStretchDibitsRecord(2, 2, 32, {
+        alphaAt: (x, y) => (y === 1 ? 0 : x === 0 ? 0x80 : 0xff),
+      });
+      const emf = concat(buildEmfHeader(), dib, buildEofRecord());
+
+      const result = parseEmfContent(emf);
+      expect(result.type).toBe('bitmap');
+      if (result.type === 'bitmap') {
+        // ImageData row 0 (from DIB row 1): both pixels remain transparent (0)
+        expect(result.imageData.data[3]).toBe(0);
+        expect(result.imageData.data[7]).toBe(0);
+        // ImageData row 1 (from DIB row 0): exact alpha preserved
+        expect(result.imageData.data[11]).toBe(0x80);
+        expect(result.imageData.data[15]).toBe(0xff);
+      }
+    });
+
+    it('preserves per-pixel alpha when only the final pixel is non-zero (top-down)', () => {
+      const dib = buildStretchDibitsRecord(2, 2, 32, {
+        topDown: true,
+        alphaAt: (x, y) => (x === 1 && y === 1 ? 1 : 0),
+      });
+      const emf = concat(buildEmfHeader(), dib, buildEofRecord());
+
+      const result = parseEmfContent(emf);
+      expect(result.type).toBe('bitmap');
+      if (result.type === 'bitmap') {
+        expect(result.imageData.data[3]).toBe(0);
+        expect(result.imageData.data[7]).toBe(0);
+        expect(result.imageData.data[11]).toBe(0);
+        expect(result.imageData.data[15]).toBe(1);
+      }
+    });
+
+    it('ignores non-zero trailing slack bytes past requiredBits when detecting 32-bit BGRX alpha', () => {
+      const dib = buildStretchDibitsRecord(2, 2, 32, {
+        bmiSize: 108, // BITMAPV4HEADER
+        alphaAt: () => 0,
+        trailingBits: new Uint8Array([0xff, 0xff, 0xff, 0xff]),
+      });
+      const emf = concat(buildEmfHeader(), dib, buildEofRecord());
+      const padded = new Uint8Array(emf.length + 16);
+      padded.set(emf, 8);
+
+      const result = parseEmfContent(padded.subarray(8, 8 + emf.length));
+      expect(result.type).toBe('bitmap');
+      if (result.type === 'bitmap') {
+        for (let i = 3; i < result.imageData.data.length; i += 4) {
+          expect(result.imageData.data[i]).toBe(255);
+        }
       }
     });
 
