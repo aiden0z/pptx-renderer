@@ -15,6 +15,21 @@ export interface MediaResolver {
   readonly totalCount?: number;
 }
 
+export type MetafileFormat = 'emf' | 'wmf';
+
+export interface MetafileConversionRequest {
+  data: Uint8Array;
+  format: MetafileFormat;
+  mediaPath: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * Converts an EMF or WMF picture into an image the browser can display.
+ * Resolve `undefined` to keep the built-in metafile handling.
+ */
+export type MetafileConverter = (request: MetafileConversionRequest) => Promise<Blob | undefined>;
+
 /**
  * Determine MIME type from file extension.
  * Covers images, video, and audio formats used in PPTX files.

@@ -14,6 +14,7 @@ import {
 } from '../search/TextSearch';
 import type { EChartsType } from 'echarts/core';
 import type { PdfjsConfig } from '../utils/pdfRenderer';
+import type { MetafileConverter } from '../utils/media';
 import type { EmbeddedFontLimits } from '../renderer/EmbeddedFontLoader';
 import type { FontFaceConfig } from '../renderer/ConfiguredFontLoader';
 
@@ -45,6 +46,8 @@ export interface ViewerOptions {
   lazySlides?: boolean;
   /** Optional pdfjs URLs for EMF-embedded PDF fallback rendering. Use `false` to disable. */
   pdfjs?: PdfjsConfig;
+  /** Optional host converter for EMF/WMF pictures the renderer cannot draw. */
+  metafileConverter?: MetafileConverter;
   /** Optional embedded-font resource limit overrides. Defaults remain enforced for omitted fields. */
   embeddedFontLimits?: EmbeddedFontLimits;
   /** Host-provided faces for fonts referenced by the PPTX but not embedded in it. */
@@ -494,6 +497,7 @@ export class PptxViewer extends EventTarget {
       onNodeError: (nodeId, error) => this.emitNodeError(nodeId, error),
       onNavigate: (target) => this.handleNavigate(target),
       pdfjs: this.viewerOptions.pdfjs,
+      metafileConverter: this.viewerOptions.metafileConverter,
       externalMedia: this.viewerOptions.externalMedia,
       embeddedFontLimits: this.viewerOptions.embeddedFontLimits,
       fontFaces: this.viewerOptions.fontFaces,
@@ -992,6 +996,7 @@ export class PptxViewer extends EventTarget {
         onNavigate: (target) => this.handleNavigate(target),
         mediaUrlCache: this.mediaUrlCache,
         pdfjs: this.viewerOptions.pdfjs,
+        metafileConverter: this.viewerOptions.metafileConverter,
         externalMedia: this.viewerOptions.externalMedia,
         embeddedFontLimits: this.viewerOptions.embeddedFontLimits,
         fontFaces: this.viewerOptions.fontFaces,
@@ -1225,6 +1230,7 @@ export class PptxViewer extends EventTarget {
         onNavigate: (target) => this.handleNavigate(target),
         mediaUrlCache: this.mediaUrlCache,
         pdfjs: this.viewerOptions.pdfjs,
+        metafileConverter: this.viewerOptions.metafileConverter,
         externalMedia: this.viewerOptions.externalMedia,
         embeddedFontLimits: this.viewerOptions.embeddedFontLimits,
         fontFaces: this.viewerOptions.fontFaces,

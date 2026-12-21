@@ -27,6 +27,7 @@ import type { PdfjsConfig } from '../utils/pdfRenderer';
 import { useConfiguredFonts } from './ConfiguredFontLoader';
 import type { FontFaceConfig } from './ConfiguredFontLoader';
 import type { ExternalMediaPolicy } from '../utils/urlSafety';
+import type { MetafileConverter } from '../utils/media';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -47,6 +48,8 @@ export interface SlideRendererOptions {
   mediaUrlCache?: Map<string, string>;
   /** Optional pdfjs URLs for EMF-embedded PDF fallback rendering. */
   pdfjs?: PdfjsConfig;
+  /** Optional host converter for EMF/WMF pictures the renderer cannot draw. */
+  metafileConverter?: MetafileConverter;
   /** Shared set of live ECharts instances for explicit disposal. */
   chartInstances?: Set<EChartsType>;
   /** Optional embedded-font resource limit overrides. Defaults remain enforced for omitted fields. */
@@ -245,6 +248,7 @@ export function renderSlide(
   );
   ctx.asyncTasks = asyncTasks;
   ctx.externalMedia = options?.externalMedia ?? 'allow';
+  ctx.metafileConverter = options?.metafileConverter;
   if (options?.onNavigate) {
     ctx.onNavigate = options.onNavigate;
   }

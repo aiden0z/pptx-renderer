@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Added a `metafileConverter` option to `PptxViewer`, legacy `PptxRenderer` and `renderSlide()`
+  so hosts can draw WMF and vector-only EMF pictures with a converter of their choice, loaded
+  only when a deck contains one. Pictures the converter cannot handle keep the built-in
+  behavior (#43).
+
 ### Documentation
 
 - Complete v1.4.0 API, security, visibility/background ownership, and validation guidance;
