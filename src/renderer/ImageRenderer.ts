@@ -9,6 +9,8 @@ import {
   findMediaByTargetAsync,
   getOrCreateBlobUrl,
   resolveMediaPath,
+  type MetafileConverter,
+  type MetafileFormat,
 } from '../utils/media';
 import { isExternalTargetMode, RelEntry } from '../parser/RelParser';
 import { resolveColor, resolveFill, resolveLineStyle } from './StyleResolver';
@@ -38,11 +40,11 @@ function isUnsupportedFormat(path: string): boolean {
 }
 
 /**
- * Check if a file path is an EMF image.
+ * Return the metafile format of a media path, if any.
  */
-function isEmfFormat(path: string): boolean {
+function metafileFormat(path: string): MetafileFormat | undefined {
   const ext = path.split('.').pop()?.toLowerCase() || '';
-  return ext === 'emf';
+  return ext === 'emf' || ext === 'wmf' ? ext : undefined;
 }
 
 let pictureClipPathIdCounter = 0;
@@ -148,7 +150,7 @@ export function renderImage(node: PicNodeData, ctx: RenderContext): HTMLElement 
       }
     } else {
       const mediaPathForType = resolveMediaPath(rel.target);
-      if (isUnsupportedFormat(mediaPathForType)) {
+      if (isUnsupportedFormat(mediaPathForType) && !ctx.metafileConverter) {
         renderUnsupportedPlaceholder(wrapper, mediaPathForType);
         return wrapper;
       }
@@ -223,10 +225,21 @@ function renderResolvedImage(
   data: Uint8Array,
 ): void | Promise<void> {
   if (ctx.signal?.aborted) return;
-  // Handle EMF images — extract embedded PDF/bitmap content
-  if (isEmfFormat(mediaPath)) {
-    const emfData = data instanceof Uint8Array ? data : new Uint8Array(data);
-    return renderEmf(emfData, node, ctx, wrapper, mediaPath);
+  const format = metafileFormat(mediaPath);
+  if (format) {
+    const metafileData = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if (ctx.metafileConverter) {
+      return renderConvertedMetafile(
+        node,
+        ctx,
+        wrapper,
+        mediaPath,
+        metafileData,
+        format,
+        ctx.metafileConverter,
+      );
+    }
+    return renderBuiltInMetafile(node, ctx, wrapper, mediaPath, metafileData, format);
   }
 
   const url = getOrCreateBlobUrl(mediaPath, data, ctx.mediaUrlCache);
@@ -1086,8 +1099,96 @@ function renderUnsupportedPlaceholder(wrapper: HTMLElement, path: string): void 
 }
 
 // ---------------------------------------------------------------------------
-// EMF Rendering
+// Metafile Rendering
 // ---------------------------------------------------------------------------
+
+/**
+ * Render a metafile with the built-in handling: embedded EMF previews, WMF placeholder.
+ */
+function renderBuiltInMetafile(
+  node: PicNodeData,
+  ctx: RenderContext,
+  wrapper: HTMLElement,
+  mediaPath: string,
+  data: Uint8Array,
+  format: MetafileFormat,
+): void | Promise<void> {
+  if (format === 'emf') return renderEmf(data, node, ctx, wrapper, mediaPath);
+  renderUnsupportedPlaceholder(wrapper, mediaPath);
+}
+
+interface PendingMetafile {
+  url: Promise<string | undefined>;
+  signal?: AbortSignal;
+}
+
+const pendingMetafiles = new WeakMap<Map<string, string>, Map<string, PendingMetafile>>();
+
+/**
+ * Convert a metafile once per media cache, sharing the conversion in flight
+ * between the pictures that use it.
+ */
+function convertMetafileToUrl(
+  ctx: RenderContext,
+  mediaPath: string,
+  data: Uint8Array,
+  format: MetafileFormat,
+  converter: MetafileConverter,
+): Promise<string | undefined> {
+  const pending = pendingMetafiles.get(ctx.mediaUrlCache) ?? new Map<string, PendingMetafile>();
+  pendingMetafiles.set(ctx.mediaUrlCache, pending);
+  const shared = pending.get(mediaPath);
+  if (shared) {
+    return shared.url.then((url) =>
+      url || !shared.signal?.aborted || ctx.signal?.aborted
+        ? url
+        : convertMetafileToUrl(ctx, mediaPath, data, format, converter),
+    );
+  }
+
+  const { signal } = ctx;
+  const url = new Promise<Blob | undefined>((resolve) =>
+    resolve(converter({ data, format, mediaPath, signal })),
+  )
+    .catch(() => undefined)
+    .then((image) => {
+      if (!image || signal?.aborted) return undefined;
+      const created = URL.createObjectURL(image);
+      ctx.mediaUrlCache.set(`${mediaPath}:metafile`, created);
+      return created;
+    })
+    .finally(() => pending.delete(mediaPath));
+  pending.set(mediaPath, { url, signal });
+  return url;
+}
+
+/**
+ * Render a metafile through the host converter, falling back to the built-in
+ * handling when the converter resolves nothing or fails.
+ */
+function renderConvertedMetafile(
+  node: PicNodeData,
+  ctx: RenderContext,
+  wrapper: HTMLElement,
+  mediaPath: string,
+  data: Uint8Array,
+  format: MetafileFormat,
+  converter: MetafileConverter,
+): void | Promise<void> {
+  const cached = ctx.mediaUrlCache.get(`${mediaPath}:metafile`);
+  if (cached) {
+    renderImageUrl(node, ctx, wrapper, cached);
+    return;
+  }
+
+  const task = convertMetafileToUrl(ctx, mediaPath, data, format, converter).then((url) => {
+    if (ctx.signal?.aborted) return;
+    if (!url) return renderBuiltInMetafile(node, ctx, wrapper, mediaPath, data, format);
+    renderImageUrl(node, ctx, wrapper, url);
+  });
+  ctx.asyncTasks?.push(task);
+  return task;
+}
 
 /**
  * Render EMF content by extracting embedded PDF or bitmap data.

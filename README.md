@@ -104,6 +104,29 @@ const viewer = await PptxViewer.open(buffer, container, {
 });
 ```
 
+### Optional Converter for EMF/WMF Pictures
+
+The renderer draws EMF pictures only from their embedded bitmap or PDF preview, and shows a
+placeholder for WMF pictures. To draw them fully, pass a `metafileConverter`: it receives the
+metafile bytes and resolves an image `Blob`, or `undefined` to keep the built-in handling. It
+runs once per picture, when its slide renders, so a converter loaded with a dynamic `import()`
+costs nothing on decks without metafiles.
+
+```ts
+import { PptxViewer } from '@aiden0z/pptx-renderer';
+import type { MetafileConverter } from '@aiden0z/pptx-renderer';
+
+const metafileConverter: MetafileConverter = ({ data, format, signal }) =>
+  import('./convertMetafileToPng').then(({ convertMetafileToPng }) =>
+    convertMetafileToPng(data, format, signal),
+  );
+
+const viewer = await PptxViewer.open(buffer, container, { metafileConverter });
+```
+
+The converter applies to pictures (`p:pic`); metafiles used as shape or background fills keep
+the built-in handling. A rejected promise is treated like `undefined`.
+
 ### Optional PDF.js Fallback for SmartArt/EMF Preview Images
 
 PowerPoint often stores SmartArt or pasted vector artwork as EMF fallback images. This
@@ -233,6 +256,7 @@ const viewer = await PptxViewer.open(buffer, container, {
 | `lazyMedia`          | `boolean`                   | `false`       | Decode embedded media on demand instead of during ZIP parsing. Best for large decks with windowed list rendering. |
 | `lazySlides`         | `boolean`                   | `false`       | Parse slide shape/table/chart nodes on demand. Best for large decks with windowed list rendering.                 |
 | `pdfjs`              | `PdfjsConfig`               | --            | Optional PDF.js URLs for EMF-embedded PDF fallback rendering, or `false` to disable it.                           |
+| `metafileConverter`  | `MetafileConverter`         | --            | Optional host converter for EMF/WMF pictures. Resolve `undefined` to keep the built-in handling.                  |
 | `embeddedFontLimits` | `EmbeddedFontLimits`        | safe defaults | Optional embedded-font resource limit overrides. Omitted fields retain the built-in defaults.                     |
 | `fontFaces`          | `readonly FontFaceConfig[]` | --            | Host-provided font faces for typefaces referenced by the PPTX but not embedded in it.                             |
 | `onSlideChange`      | `(index) => void`           | --            | Shorthand for `slidechange` event                                                                                 |
@@ -464,8 +488,8 @@ const renderer = new PptxRenderer(container, { mode: 'list', listMountStrategy: 
 await renderer.preview(buffer); // deprecated — use PptxViewer.open() instead
 ```
 
-`PptxRenderer` accepts the same optional `externalMedia`, `lazyMedia`, `lazySlides`, and `pdfjs`
-configuration as `PptxViewer`, so legacy users can control external media, enable performance
+`PptxRenderer` accepts the same optional `externalMedia`, `lazyMedia`, `lazySlides`, `pdfjs`, and
+`metafileConverter` configuration as `PptxViewer`, so legacy users can control external media, enable performance
 options, or configure EMF-PDF fallback rendering without changing APIs.
 
 ### Utility Exports
@@ -517,6 +541,7 @@ const handle = renderSlide(presentation, presentation.slides[0], {
   onNodeError: (nodeId, err) => console.warn(nodeId, err),
   mediaUrlCache: new Map(), // optional shared cache for blob URLs
   pdfjs, // optional, only for EMF-embedded PDF fallback rendering
+  metafileConverter, // optional host converter for EMF/WMF pictures
   fontFaces, // optional host-provided FontFaceConfig[]
 });
 document.body.appendChild(handle.element);

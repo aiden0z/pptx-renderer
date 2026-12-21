@@ -12,6 +12,7 @@ import type { EChartsType } from 'echarts/core';
 import type { PdfjsConfig } from '../utils/pdfRenderer';
 import type { AffineMatrix } from './coordinateTransform';
 import type { ExternalMediaPolicy } from '../utils/urlSafety';
+import type { MetafileConverter } from '../utils/media';
 
 export interface RenderContext {
   presentation: PresentationData;
@@ -39,6 +40,8 @@ export interface RenderContext {
   pdfjs?: PdfjsConfig;
   /** External media relationship policy; omitted means allow. */
   externalMedia?: ExternalMediaPolicy;
+  /** Host-provided EMF/WMF picture converter. */
+  metafileConverter?: MetafileConverter;
   /** Shared set of live ECharts instances for explicit disposal. */
   chartInstances?: Set<EChartsType>;
   /** Fill node from parent group's grpSpPr, used to resolve `a:grpFill` in children. */

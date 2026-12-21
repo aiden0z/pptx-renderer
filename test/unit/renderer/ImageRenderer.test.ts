@@ -3882,4 +3882,134 @@ describe('renderImage', () => {
       expect(el.querySelector('[data-pptx-shape3d-bevel]')).toBeNull();
     });
   });
+
+  describe('metafile converter', () => {
+    function createMetafileCtx(
+      mediaPath: string,
+      metafileConverter: RenderContext['metafileConverter'],
+    ): RenderContext {
+      const ctx = createMockRenderContext();
+      ctx.slide.rels.set('rId1', { type: 'image', target: mediaPath });
+      ctx.presentation.media.set(mediaPath, new Uint8Array([0x01, 0x00, 0x09, 0x00]));
+      ctx.asyncTasks = [];
+      ctx.metafileConverter = metafileConverter;
+      return ctx;
+    }
+
+    const png = () => new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+
+    it('renders a WMF picture converted by the host', async () => {
+      const converter = vi.fn().mockResolvedValue(png());
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', converter);
+
+      const el = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledWith(
+        expect.objectContaining({ format: 'wmf', mediaPath: 'ppt/media/image1.wmf' }),
+      );
+      expect(el.querySelector('img')?.src).toMatch(/^blob:/);
+      expect(el.textContent).not.toContain('Unsupported format');
+    });
+
+    it('renders an EMF picture converted by the host before the built-in handling', async () => {
+      const emfModule = await import('../../../src/utils/emfParser');
+      const spy = vi.spyOn(emfModule, 'parseEmfContent');
+      const converter = vi.fn().mockResolvedValue(png());
+      const ctx = createMetafileCtx('ppt/media/image1.emf', converter);
+
+      const el = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledWith(expect.objectContaining({ format: 'emf' }));
+      expect(spy).not.toHaveBeenCalled();
+      expect(el.querySelector('img')).not.toBeNull();
+      spy.mockRestore();
+    });
+
+    it('keeps the WMF placeholder when the converter resolves nothing', async () => {
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', vi.fn().mockResolvedValue(undefined));
+
+      const el = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(el.querySelector('img')).toBeNull();
+      expect(el.textContent).toContain('Unsupported format');
+    });
+
+    it('falls back to the built-in EMF handling when the converter fails', async () => {
+      const emfModule = await import('../../../src/utils/emfParser');
+      const spy = vi.spyOn(emfModule, 'parseEmfContent').mockReturnValue({ type: 'unsupported' });
+      const ctx = createMetafileCtx(
+        'ppt/media/image1.emf',
+        vi.fn().mockRejectedValue(new Error('corrupt')),
+      );
+
+      const el = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(spy).toHaveBeenCalled();
+      expect(el.querySelector('img')).toBeNull();
+      spy.mockRestore();
+    });
+
+    it('converts a metafile once per media cache', async () => {
+      const converter = vi.fn().mockResolvedValue(png());
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', converter);
+
+      renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+      const el = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledTimes(1);
+      expect(el.querySelector('img')?.src).toBe(
+        ctx.mediaUrlCache.get('ppt/media/image1.wmf:metafile'),
+      );
+    });
+
+    it('shares a conversion in flight between pictures', async () => {
+      const converter = vi.fn().mockResolvedValue(png());
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', converter);
+
+      const first = renderImage(createPicNode(), ctx);
+      const second = renderImage(createPicNode(), ctx);
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledTimes(1);
+      expect(second.querySelector('img')?.src).toBe(first.querySelector('img')?.src);
+    });
+
+    it('converts again for a picture whose shared conversion was aborted', async () => {
+      const converter = vi.fn().mockResolvedValue(png());
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', converter);
+      const disposed = new AbortController();
+      const disposedCtx = { ...ctx, signal: disposed.signal };
+
+      renderImage(createPicNode(), disposedCtx);
+      const el = renderImage(createPicNode(), ctx);
+      disposed.abort();
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('img')).not.toBeNull();
+    });
+
+    it('ignores a conversion that finishes after the slide is disposed', async () => {
+      const abort = new AbortController();
+      let finish: (image: Blob) => void = () => {};
+      const converter = vi.fn(() => new Promise<Blob | undefined>((resolve) => (finish = resolve)));
+      const ctx = createMetafileCtx('ppt/media/image1.wmf', converter);
+      ctx.signal = abort.signal;
+
+      const el = renderImage(createPicNode(), ctx);
+      abort.abort();
+      finish(png());
+      await Promise.all(ctx.asyncTasks!);
+
+      expect(converter).toHaveBeenCalledWith(expect.objectContaining({ signal: abort.signal }));
+      expect(el.querySelector('img')).toBeNull();
+      expect(ctx.mediaUrlCache.has('ppt/media/image1.wmf:metafile')).toBe(false);
+    });
+  });
 });

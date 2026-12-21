@@ -4,6 +4,7 @@ import { buildPresentation } from '../model/Presentation';
 import { PptxViewer, normalizePreviewInput } from './Viewer';
 import type { FitMode, PreviewInput, ListRenderOptions } from './Viewer';
 import type { PdfjsConfig } from '../utils/pdfRenderer';
+import type { MetafileConverter } from '../utils/media';
 import type { EmbeddedFontLimits } from '../renderer/EmbeddedFontLoader';
 import type { ExternalMediaPolicy } from '../utils/urlSafety';
 
@@ -27,6 +28,8 @@ export interface RendererOptions {
   lazySlides?: boolean;
   /** Optional pdfjs URLs for EMF-embedded PDF fallback rendering. Use `false` to disable. */
   pdfjs?: PdfjsConfig;
+  /** Optional host converter for EMF/WMF pictures the renderer cannot draw. */
+  metafileConverter?: MetafileConverter;
   /** Optional embedded-font resource limit overrides. Defaults remain enforced for omitted fields. */
   embeddedFontLimits?: EmbeddedFontLimits;
   /**
@@ -79,6 +82,7 @@ export class PptxRenderer extends PptxViewer {
       lazyMedia: options.lazyMedia,
       lazySlides: options.lazySlides,
       pdfjs: options.pdfjs,
+      metafileConverter: options.metafileConverter,
       externalMedia: options.externalMedia,
       embeddedFontLimits: options.embeddedFontLimits,
       onSlideChange: options.onSlideChange,
