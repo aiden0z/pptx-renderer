@@ -542,7 +542,43 @@ describe('TextRenderer — renderTextBody', () => {
       const body = makeTextBody({
         paragraphs: [
           {
+            properties: xmlNode('<pPr indent="228600"/>'),
+            runs: [{ text: 'Indented' }],
+            level: 0,
+          },
+        ],
+      });
+      const container = renderToContainer(body);
+      const para = container.children[0] as HTMLElement;
+      expect(para.style.textIndent).toBe('24px');
+    });
+
+    it('keeps a hanging first line inside the text box when the indent exceeds the margin', () => {
+      const body = makeTextBody({
+        paragraphs: [
+          {
+            properties: xmlNode('<pPr marL="228600" indent="-457200"/>'),
+            runs: [{ text: 'Hanging' }],
+            level: 0,
+          },
+          {
             properties: xmlNode('<pPr indent="-228600"/>'),
+            runs: [{ text: 'No margin' }],
+            level: 0,
+          },
+        ],
+      });
+      const container = renderToContainer(body);
+      const [withMargin, withoutMargin] = [...container.children] as HTMLElement[];
+      expect(withMargin.style.textIndent).toBe('-24px');
+      expect(withoutMargin.style.textIndent).toBe('0px');
+    });
+
+    it('keeps a hanging indent that fits within the margin', () => {
+      const body = makeTextBody({
+        paragraphs: [
+          {
+            properties: xmlNode('<pPr marL="457200" indent="-228600"/>'),
             runs: [{ text: 'Hanging' }],
             level: 0,
           },
@@ -550,7 +586,22 @@ describe('TextRenderer — renderTextBody', () => {
       });
       const container = renderToContainer(body);
       const para = container.children[0] as HTMLElement;
-      expect(parseFloat(para.style.textIndent)).toBeLessThan(0);
+      expect(para.style.textIndent).toBe('-24px');
+    });
+
+    it('does not let a right-to-left first line start before the text box edge', () => {
+      const body = makeTextBody({
+        paragraphs: [
+          {
+            properties: xmlNode('<pPr rtl="1" marL="457200" indent="-228600"/>'),
+            runs: [{ text: 'RTL' }],
+            level: 0,
+          },
+        ],
+      });
+      const container = renderToContainer(body);
+      const para = container.children[0] as HTMLElement;
+      expect(para.style.textIndent).toBe('0px');
     });
   });
 

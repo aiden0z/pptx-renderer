@@ -1421,7 +1421,9 @@ export function renderTextBody(
       paraDiv.style.paddingLeft = `${merged.marginLeft}px`;
     }
     if (merged.textIndent !== undefined) {
-      paraDiv.style.textIndent = `${merged.textIndent}px`;
+      // A hanging first line never starts before the text box edge, like PowerPoint.
+      const startMargin = merged.rtl ? 0 : (merged.marginLeft ?? 0);
+      paraDiv.style.textIndent = `${Math.max(merged.textIndent, -startMargin)}px`;
     }
     // Compute effective line-height (with optional lnSpcReduction from normAutofit)
     let effectiveLineHeight = merged.lineHeight ?? options?.defaultLineHeight;
