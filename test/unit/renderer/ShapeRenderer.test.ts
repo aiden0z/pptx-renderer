@@ -7408,4 +7408,91 @@ describe('ShapeRenderer', () => {
     expect(el.querySelector('[data-pptx-shape3d-bevel]')).toBeNull();
     expect(el.querySelector('svg > path')?.getAttribute('fill')).toBe('#4472C4');
   });
+
+  describe('text columns', () => {
+    function buildColumnShapeXml(
+      bodyPr: string,
+      paragraphs = '<a:p><a:r><a:t>Text</a:t></a:r></a:p>',
+    ) {
+      return `
+        <p:sp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+              xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <p:nvSpPr><p:cNvPr id="80" name="Columns"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+          <p:spPr>
+            <a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="1905000"/></a:xfrm>
+            <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+          </p:spPr>
+          <p:txBody>${bodyPr}<a:lstStyle/>${paragraphs}</p:txBody>
+        </p:sp>`;
+    }
+
+    function findTextContainer(el: HTMLElement): HTMLElement | undefined {
+      return Array.from(el.querySelectorAll('div')).find(
+        (node) => node.style.columnCount !== '' || node.style.flexDirection === 'column',
+      );
+    }
+
+    it('lays the text out on numCol columns separated by spcCol', () => {
+      const xml = buildColumnShapeXml(
+        '<a:bodyPr numCol="2" spcCol="457200"><a:noAutofit/></a:bodyPr>',
+      );
+
+      const container = findTextContainer(
+        renderShape(parseShapeNode(parseXml(xml)), createMockRenderContext()),
+      );
+
+      expect(container?.style.display).toBe('block');
+      expect(container?.style.columnCount).toBe('2');
+      expect(container?.style.columnGap).toBe('48px');
+      expect(container?.style.columnFill).toBe('auto');
+    });
+
+    it('keeps a single column text body in the flex column layout', () => {
+      const xml = buildColumnShapeXml('<a:bodyPr numCol="1"><a:noAutofit/></a:bodyPr>');
+
+      const container = findTextContainer(
+        renderShape(parseShapeNode(parseXml(xml)), createMockRenderContext()),
+      );
+
+      expect(container?.style.display).toBe('flex');
+      expect(container?.style.columnCount).toBe('');
+    });
+
+    it('folds the spacing between paragraphs into one margin', () => {
+      const xml = buildColumnShapeXml(
+        '<a:bodyPr numCol="2"><a:noAutofit/></a:bodyPr>',
+        `<a:p><a:pPr><a:spcAft><a:spcPts val="1200"/></a:spcAft></a:pPr><a:r><a:t>One</a:t></a:r></a:p>
+         <a:p><a:pPr><a:spcBef><a:spcPts val="600"/></a:spcBef></a:pPr><a:r><a:t>Two</a:t></a:r></a:p>`,
+      );
+
+      const container = findTextContainer(
+        renderShape(parseShapeNode(parseXml(xml)), createMockRenderContext()),
+      );
+      const [first, second] = Array.from(container?.children ?? []) as HTMLElement[];
+
+      expect(first.style.marginBottom).toBe('0px');
+      expect(second.style.marginTop).toMatch(/^calc\(/);
+    });
+
+    it('balances the columns and grows downward when the text overflows sideways', () => {
+      const scrollWidth = vi
+        .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.style.columnCount ? 800 : 0;
+        });
+      const clientWidth = vi
+        .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+        .mockReturnValue(400);
+      const xml = buildColumnShapeXml('<a:bodyPr numCol="2"><a:noAutofit/></a:bodyPr>');
+
+      const el = renderShape(parseShapeNode(parseXml(xml)), createMockRenderContext());
+      const container = findTextContainer(el);
+
+      expect(container?.style.columnFill).toBe('balance');
+      expect(container?.style.height).toBe('auto');
+      expect(el.isConnected).toBe(false);
+      scrollWidth.mockRestore();
+      clientWidth.mockRestore();
+    });
+  });
 });

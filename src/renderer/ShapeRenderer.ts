@@ -1790,6 +1790,63 @@ function resolvePresetGeometry(
 /**
  * Render a shape node into an absolutely-positioned HTML element with SVG geometry.
  */
+/**
+ * Lay a text body out on `bodyPr@numCol` columns separated by `bodyPr@spcCol`.
+ *
+ * Columns fill one after the other like PowerPoint. When the text needs more
+ * columns than declared, the columns are balanced and the text grows downward
+ * instead of overflowing sideways.
+ */
+function applyTextColumns(
+  textBody: TextBody,
+  textContainer: HTMLElement,
+  wrapper: HTMLElement,
+  ctx: RenderContext,
+): void {
+  const columns =
+    textBody.bodyProperties?.numAttr('numCol') ?? textBody.layoutBodyProperties?.numAttr('numCol');
+  if (!columns || columns < 2) return;
+  const spacing =
+    textBody.bodyProperties?.numAttr('spcCol') ??
+    textBody.layoutBodyProperties?.numAttr('spcCol') ??
+    0;
+
+  // Block layout collapses adjacent vertical margins, which the flex column
+  // layout does not: fold each gap into a single margin to keep the spacing.
+  const paragraphs = [...textContainer.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  paragraphs.forEach((paragraph, index) => {
+    const previous = paragraphs[index - 1];
+    if (!previous?.style.marginBottom) return;
+    paragraph.style.marginTop = `calc(${previous.style.marginBottom} + ${paragraph.style.marginTop || '0px'})`;
+    previous.style.marginBottom = '0px';
+  });
+
+  Object.assign(textContainer.style, {
+    display: 'block',
+    columnCount: String(Math.round(columns)),
+    columnGap: `${emuToPx(spacing)}px`,
+    columnFill: 'auto',
+  });
+
+  const wasConnected = wrapper.isConnected;
+  const measurementRoot = ctx.measurementRoot?.isConnected ? ctx.measurementRoot : document.body;
+  const savedVisibility = wrapper.style.visibility;
+  if (!wasConnected) {
+    wrapper.style.visibility = 'hidden';
+    measurementRoot.appendChild(wrapper);
+  }
+  const overflowsSideways = textContainer.scrollWidth > textContainer.clientWidth;
+  if (!wasConnected) {
+    measurementRoot.removeChild(wrapper);
+    wrapper.style.visibility = savedVisibility;
+  }
+  if (overflowsSideways) {
+    Object.assign(textContainer.style, { columnFill: 'balance', height: 'auto' });
+  }
+}
+
 export function renderShape(node: ShapeNodeData, ctx: RenderContext): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.style.position = 'absolute';
@@ -3265,6 +3322,7 @@ export function renderShape(node: ShapeNodeData, ctx: RenderContext): HTMLElemen
       renderTextBody(textBody, node.placeholder, ctx, textContainer, textOptions);
       applyStaticShape3DTextPlane(textContainer, shape3dPlan);
       wrapper.appendChild(textContainer);
+      if (!isVerticalText) applyTextColumns(textBody, textContainer, wrapper, ctx);
 
       // Dynamic text fit: measure rendered text and compute any additional scale
       // needed after OOXML fontScale, spAutoFit, or implicit single-line fitting.

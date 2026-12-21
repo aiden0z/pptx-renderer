@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Lay text bodies out on `bodyPr@numCol` columns separated by `bodyPr@spcCol`; when the text
+  needs more columns than declared, the columns are balanced and grow downward.
+- Keep a paragraph's first line inside its text box when a negative `indent` exceeds `marL`,
+  as PowerPoint does, instead of drawing it before the box edge.
+
 ### Documentation
 
 - Complete v1.4.0 API, security, visibility/background ownership, and validation guidance;
