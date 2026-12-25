@@ -8529,6 +8529,275 @@ describe('ChartRenderer', () => {
     });
   });
 
+  describe('top legend and title clearance', () => {
+    it('places a non-overlay top legend and plot area below an 18pt title (txPr defRPr)', () => {
+      const xml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        autoTitleDeleted: false,
+        titleText: 'Quarterly Revenue',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      }).replace('<c:legendPos val="t"/>', '<c:legendPos val="t"/><c:overlay val="0"/>');
+
+      const { option } = parseChartOption(xml);
+      const legend = option.legend as any;
+      const grid = option.grid as any;
+
+      // ECharts 6 renders title text starting at y = 15 (default top) + 5 (padding) = 20px;
+      // an 18px title extends to at least 38px (42px at 1.2x line height).
+      expect(legend.top).toBeGreaterThanOrEqual(44);
+      expect(grid.top).toBeGreaterThanOrEqual(legend.top + 16);
+    });
+
+    it('accounts for 18pt run-level rich title font sizes (pptxgenjs-style rPr)', () => {
+      const xml = `
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <c:chart>
+            <c:title>
+              <c:tx>
+                <c:rich>
+                  <a:bodyPr/><a:lstStyle/>
+                  <a:p>
+                    <a:r><a:rPr sz="1800" b="1"/><a:t>Annual Sales</a:t></a:r>
+                  </a:p>
+                </c:rich>
+              </c:tx>
+              <c:overlay val="0"/>
+            </c:title>
+            <c:autoTitleDeleted val="0"/>
+            <c:plotArea>
+              <c:barChart>
+                <c:barDir val="col"/><c:grouping val="clustered"/>
+                <c:ser>
+                  <c:idx val="0"/><c:order val="0"/>
+                  <c:tx><c:strRef><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>North</c:v></c:pt></c:strCache></c:strRef></c:tx>
+                  <c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strCache></c:strRef></c:cat>
+                  <c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numCache></c:numRef></c:val>
+                </c:ser>
+                <c:axId val="1"/><c:axId val="2"/>
+              </c:barChart>
+              <c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+              <c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>
+            </c:plotArea>
+            <c:legend><c:legendPos val="t"/><c:overlay val="0"/></c:legend>
+          </c:chart>
+        </c:chartSpace>`;
+
+      const { option } = parseChartOption(xml);
+      const legend = option.legend as any;
+      const grid = option.grid as any;
+
+      expect(legend.top).toBeGreaterThanOrEqual(44);
+      expect(grid.top).toBeGreaterThanOrEqual(legend.top + 16);
+
+      // Verify custom legend DOM overlay receives the shifted top offset
+      const ctx = createMockRenderContext();
+      ctx.presentation.charts = new Map([['ppt/charts/chart1.xml', parseXml(xml)]]);
+      const wrapper = renderChart(
+        {
+          id: 'chart-title-legend',
+          name: 'Chart',
+          nodeType: 'chart',
+          chartPath: 'ppt/charts/chart1.xml',
+          position: { x: 0, y: 0 },
+          size: { w: 600, h: 400 },
+          rotation: 0,
+          flipH: false,
+          flipV: false,
+        },
+        ctx,
+      );
+      const legendEl = wrapper.querySelector('.pptx-chart-custom-legend') as HTMLElement;
+      expect(legendEl).not.toBeNull();
+      expect(parseFloat(legendEl.style.top)).toBe(legend.top);
+    });
+
+    it('scales top legend and grid top for chartSpace default font size (18pt -> 24px)', () => {
+      const xml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        autoTitleDeleted: false,
+        titleText: 'Regional Growth',
+      })
+        .replace(
+          '<c:chart>',
+          '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p></c:txPr><c:chart>',
+        )
+        .replace('<c:legendPos val="t"/>', '<c:legendPos val="t"/><c:overlay val="0"/>');
+
+      const { option } = parseChartOption(xml);
+      const legend = option.legend as any;
+      const grid = option.grid as any;
+
+      // 24px title text spans y = 20..44+ px and 24px legend row spans ~29px
+      expect(legend.top).toBeGreaterThanOrEqual(52);
+      expect(grid.top).toBeGreaterThanOrEqual(legend.top + 32);
+    });
+
+    it('pushes top legend and grid further down for multi-line titles', () => {
+      const makeXml = (paragraphs: string) => `
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <c:chart>
+            <c:title>
+              <c:tx><c:rich><a:bodyPr/><a:lstStyle/>${paragraphs}</c:rich></c:tx>
+              <c:overlay val="0"/>
+            </c:title>
+            <c:autoTitleDeleted val="0"/>
+            <c:plotArea>
+              <c:barChart>
+                <c:barDir val="col"/><c:grouping val="clustered"/>
+                <c:ser>
+                  <c:idx val="0"/><c:order val="0"/>
+                  <c:tx><c:strRef><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>North</c:v></c:pt></c:strCache></c:strRef></c:tx>
+                  <c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strCache></c:strRef></c:cat>
+                  <c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numCache></c:numRef></c:val>
+                </c:ser>
+                <c:axId val="1"/><c:axId val="2"/>
+              </c:barChart>
+              <c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+              <c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>
+            </c:plotArea>
+            <c:legend><c:legendPos val="t"/><c:overlay val="0"/></c:legend>
+          </c:chart>
+        </c:chartSpace>`;
+
+      const singleLine = parseChartOption(
+        makeXml('<a:p><a:r><a:rPr sz="1800"/><a:t>Revenue</a:t></a:r></a:p>'),
+      ).option;
+      const twoLine = parseChartOption(
+        makeXml(
+          '<a:p><a:r><a:rPr sz="1800"/><a:t>Revenue</a:t></a:r></a:p>' +
+            '<a:p><a:r><a:rPr sz="1800"/><a:t>FY 2026 Breakdown</a:t></a:r></a:p>',
+        ),
+      ).option;
+
+      expect((twoLine.legend as any).top).toBeGreaterThan((singleLine.legend as any).top + 18);
+      expect((twoLine.grid as any).top).toBeGreaterThan((singleLine.grid as any).top + 18);
+    });
+
+    it('also shifts top-right (tr) and pie top legends below large titles', () => {
+      const trXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 'tr',
+        autoTitleDeleted: false,
+        titleText: 'Top-Right Legend Chart',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      }).replace('<c:legendPos val="tr"/>', '<c:legendPos val="tr"/><c:overlay val="0"/>');
+
+      const trOpt = parseChartOption(trXml).option;
+      expect((trOpt.legend as any).top).toBeGreaterThanOrEqual(44);
+      expect((trOpt.grid as any).top).toBeGreaterThanOrEqual((trOpt.legend as any).top + 16);
+
+      const pieXml = `
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <c:chart>
+            <c:title>
+              <c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="1800"/><a:t>Market Share</a:t></a:r></a:p></c:rich></c:tx>
+              <c:overlay val="0"/>
+            </c:title>
+            <c:autoTitleDeleted val="0"/>
+            <c:plotArea>
+              <c:pieChart>
+                <c:ser>
+                  <c:idx val="0"/><c:order val="0"/>
+                  <c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strCache></c:strRef></c:cat>
+                  <c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>60</c:v></c:pt><c:pt idx="1"><c:v>40</c:v></c:pt></c:numCache></c:numRef></c:val>
+                </c:ser>
+              </c:pieChart>
+            </c:plotArea>
+            <c:legend><c:legendPos val="t"/><c:overlay val="0"/></c:legend>
+          </c:chart>
+        </c:chartSpace>`;
+
+      const pieOpt = parseChartOption(pieXml).option;
+      expect((pieOpt.legend as any).top).toBeGreaterThanOrEqual(44);
+    });
+
+    it('preserves existing behavior for titleless, overlay, manualLayout, small-title, and side/bottom legends', () => {
+      // No title + top legend keeps legend.top = 6
+      const noTitleXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        autoTitleDeleted: true,
+      }).replace('<c:legendPos val="t"/>', '<c:legendPos val="t"/><c:overlay val="0"/>');
+      const noTitleOpt = parseChartOption(noTitleXml).option;
+      expect((noTitleOpt.legend as any).top).toBe(6);
+
+      // Overlay top legend with 18pt title does not shift legend.top or grid.top
+      const overlayXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        autoTitleDeleted: false,
+        titleText: 'Overlay Legend',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      }).replace('<c:legendPos val="t"/>', '<c:legendPos val="t"/><c:overlay val="1"/>');
+      const overlayOpt = parseChartOption(overlayXml).option;
+      expect((overlayOpt.legend as any).top).toBe(26);
+      expect((overlayOpt.grid as any).top).toBe(68);
+
+      // Explicit legend manualLayout top is preserved
+      const manualLegendXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        legendManualLayout: { x: 0.1, y: 0.2, w: 0.8, h: 0.1 },
+        autoTitleDeleted: false,
+        titleText: 'Manual Legend',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      });
+      const manualLegendOpt = parseChartOption(manualLegendXml).option;
+      expect((manualLegendOpt.legend as any).top).toBe('20%');
+
+      // Explicit plotArea manualLayout top is preserved while top legend still clears title
+      const manualPlotXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        plotAreaManualLayout: { x: 0.1, y: 0.25, w: 0.8, h: 0.65 },
+        autoTitleDeleted: false,
+        titleText: 'Manual Plot',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      });
+      const manualPlotOpt = parseChartOption(manualPlotXml).option;
+      expect((manualPlotOpt.legend as any).top).toBeGreaterThanOrEqual(44);
+      expect((manualPlotOpt.grid as any).top).toBe('25%');
+
+      // 12pt title with top legend clears the title compactly without excessive gap
+      const smallTitleXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 't',
+        autoTitleDeleted: false,
+        titleText: 'Small Title',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr></a:p>',
+      }).replace('<c:legendPos val="t"/>', '<c:legendPos val="t"/><c:overlay val="0"/>');
+      const smallTitleOpt = parseChartOption(smallTitleXml).option;
+      expect((smallTitleOpt.legend as any).top).toBeGreaterThanOrEqual(38);
+      expect((smallTitleOpt.legend as any).top).toBeLessThanOrEqual(44);
+      expect((smallTitleOpt.grid as any).top).toBeGreaterThanOrEqual(
+        (smallTitleOpt.legend as any).top + 16,
+      );
+
+      // Bottom and right legends remain unchanged for 18pt titles
+      const bottomLegendXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 'b',
+        autoTitleDeleted: false,
+        titleText: 'Bottom Legend',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      });
+      const rightLegendXml = buildChartSpaceXml({
+        hasLegend: true,
+        legendPos: 'r',
+        autoTitleDeleted: false,
+        titleText: 'Right Legend',
+        titleTxPr: '<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1800"/></a:pPr></a:p>',
+      });
+      expect((parseChartOption(bottomLegendXml).option.grid as any).top).toBe(57);
+      expect((parseChartOption(rightLegendXml).option.grid as any).top).toBe(57);
+    });
+  });
+
   // Note: chartInstances registration tests are in ChartRenderer.lifecycle.test.ts
   // (separate file to enable vi.mock('echarts') without affecting other tests)
 });

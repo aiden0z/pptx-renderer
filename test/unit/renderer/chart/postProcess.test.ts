@@ -322,6 +322,142 @@ describe('chart option post-process helpers', () => {
     });
   });
 
+  describe('top legend and title clearance', () => {
+    const topLegendChart = (
+      legendXml = '<c:legendPos val="t"/><c:overlay val="0"/>',
+      titleXml = '',
+    ) =>
+      parseXml(`
+        <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          ${titleXml}
+          <c:plotArea><c:barChart/></c:plotArea>
+          <c:legend>${legendXml}</c:legend>
+        </c:chart>
+      `);
+
+    it('pushes top legend and grid below an 18px title and scales with legend font size', () => {
+      const option = {
+        title: { text: 'Revenue', textStyle: { fontSize: 18 } },
+        grid: { top: 41 },
+        legend: {
+          top: 26,
+          itemHeight: 12,
+          data: ['North', 'South'],
+          textStyle: { fontSize: 12 },
+        },
+        series: [{ type: 'bar', name: 'North' }],
+      };
+
+      applyLegendGridMargins(option, topLegendChart(), undefined);
+
+      // ECharts default top (15) + padding (5) + ceil(18 * 1.2) = 42, plus 6px gap -> 48
+      expect(option.legend.top).toBe(48);
+      // 48 + ceil(12 * 1.2) + 8px gap -> 71
+      expect(option.grid.top).toBe(71);
+    });
+
+    it('parses escaped rich title runs and multi-line titles when computing clearance', () => {
+      const option = {
+        title: {
+          text: '{r0|Revenue \\{USD\\}}\n{r1|FY26}',
+          textStyle: {
+            fontSize: 12,
+            rich: {
+              r0: { fontSize: 18 },
+              r1: { fontSize: 14 },
+            },
+          },
+        },
+        grid: { top: 41 },
+        legend: {
+          top: 26,
+          itemHeight: 10,
+          data: ['North'],
+          textStyle: { fontSize: 10 },
+        },
+        series: [{ type: 'bar', name: 'North' }],
+      };
+
+      applyLegendGridMargins(option, topLegendChart(), undefined);
+
+      // 15 + 5 + (18 * 1.2 + 14 * 1.2) = 58.4 -> ceil 59, + 6 gap -> 65
+      expect(option.legend.top).toBe(65);
+      // 65 + 12 + 8 -> 85
+      expect(option.grid.top).toBe(85);
+    });
+
+    it('ignores titles anchored near the bottom and skips overlay or manual-layout legends', () => {
+      const bottomTitleOption = {
+        title: { text: 'Footnote Title', top: '85%', textStyle: { fontSize: 18 } },
+        grid: { top: 52 },
+        legend: { top: 26, data: ['A'], textStyle: { fontSize: 10 } },
+        series: [{ type: 'bar', name: 'A' }],
+      };
+
+      applyLegendGridMargins(bottomTitleOption, topLegendChart(), undefined, { w: 600, h: 400 });
+      expect(bottomTitleOption.legend.top).toBe(26);
+      expect(bottomTitleOption.grid.top).toBe(52);
+
+      const overlayOption = {
+        title: { text: 'Revenue', textStyle: { fontSize: 18 } },
+        grid: { top: 68 },
+        legend: { top: 26, data: ['A'], textStyle: { fontSize: 10 } },
+        series: [{ type: 'bar', name: 'A' }],
+      };
+      applyLegendGridMargins(
+        overlayOption,
+        topLegendChart('<c:legendPos val="t"/><c:overlay val="1"/>'),
+        undefined,
+      );
+      expect(overlayOption.legend.top).toBe(26);
+      expect(overlayOption.grid.top).toBe(68);
+    });
+
+    it('still shifts top legend for non-Cartesian charts without a grid', () => {
+      const pieOption = {
+        title: { text: 'Share', textStyle: { fontSize: 18 } },
+        legend: { top: 26, data: ['A', 'B'], textStyle: { fontSize: 10 } },
+        series: [{ type: 'pie' }],
+      };
+
+      applyLegendGridMargins(pieOption, topLegendChart(), undefined);
+
+      expect(pieOption.legend.top).toBe(48);
+    });
+
+    it('expands grid.top for tall multi-line titles even without a top legend unless title overlays', () => {
+      const tallTitleNoLegend = parseXml(`
+        <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:title><c:overlay val="0"/></c:title>
+          <c:plotArea><c:barChart/></c:plotArea>
+        </c:chart>
+      `);
+      const tallTitleOverlay = parseXml(`
+        <c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:title><c:overlay val="1"/></c:title>
+          <c:plotArea><c:barChart/></c:plotArea>
+        </c:chart>
+      `);
+
+      const normalOpt = {
+        title: { text: 'Line 1\nLine 2\nLine 3', textStyle: { fontSize: 18 } },
+        grid: { top: 57 },
+        series: [{ type: 'bar' }],
+      };
+      const overlayOpt = {
+        title: { text: 'Line 1\nLine 2\nLine 3', textStyle: { fontSize: 18 } },
+        grid: { top: 57 },
+        series: [{ type: 'bar' }],
+      };
+
+      applyLegendGridMargins(normalOpt, tallTitleNoLegend, undefined);
+      applyLegendGridMargins(overlayOpt, tallTitleOverlay, undefined);
+
+      expect(normalOpt.grid.top).toBeGreaterThan(80);
+      expect(overlayOpt.grid.top).toBe(57);
+    });
+  });
+
   describe('automatic value-axis minimum', () => {
     const lineOption = (series: { data: number[]; stack?: string }[]) => ({
       xAxis: { type: 'category' },
