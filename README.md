@@ -595,7 +595,8 @@ and descendants of hidden groups are omitted from rendering while their model da
 ### Text
 
 Text rendering follows the master, layout, placeholder, shape, paragraph, and run cascade. It
-supports theme fonts, CJK text, bullets, hyperlinks, vertical text, superscript/subscript, Office
+supports theme fonts, CJK text, bullets, numbered lists (Arabic numerals, Latin letters, and
+Roman numerals), hyperlinks, vertical text, superscript/subscript, Office
 percentage spacing, explicit left/center/right/decimal tab stops in horizontal left-to-right text,
 and explicit left tab stops in vertical East Asian text,
 solid/gradient/pattern/stretched-picture run fills, common wrap/overflow combinations, and selected

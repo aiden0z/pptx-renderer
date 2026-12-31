@@ -1046,6 +1046,92 @@ describe('TextRenderer — branch coverage (uncovered paths)', () => {
       expect(container.textContent).toContain('6.');
     });
 
+    function numbered(start: number, type = 'arabicPeriod'): TextParagraph {
+      return {
+        properties: xmlNode(`<pPr><buAutoNum type="${type}" startAt="${start}"/></pPr>`),
+        runs: [{ text: 'item' }],
+        level: 0,
+      };
+    }
+
+    it('continues repeated startAt values and restarts when the start or scheme changes', () => {
+      const body = makeTextBody({
+        paragraphs: [
+          numbered(3),
+          numbered(3),
+          numbered(3),
+          numbered(8),
+          numbered(8),
+          numbered(8, 'romanLcParenR'),
+          numbered(8),
+        ],
+      });
+      const lines = Array.from(renderToContainer(body).children, (p) => p.textContent);
+      expect(lines).toEqual([
+        '3. item',
+        '4. item',
+        '5. item',
+        '8. item',
+        '9. item',
+        'viii) item',
+        '8. item',
+      ]);
+    });
+
+    it('keeps an inherited parent sequence but restarts each nested list', () => {
+      const body = makeTextBody({
+        listStyle: `<lstStyle>
+          <lvl1pPr><buAutoNum type="arabicPeriod" startAt="3"/></lvl1pPr>
+          <lvl2pPr><buAutoNum type="alphaLcParenBoth" startAt="2"/></lvl2pPr>
+        </lstStyle>`,
+        paragraphs: [0, 1, 1, 0, 1].map((level) => ({ level, runs: [{ text: 'item' }] })),
+      });
+      const lines = Array.from(renderToContainer(body).children, (p) => p.textContent);
+      expect(lines).toEqual(['3. item', '(b) item', '(c) item', '4. item', '(b) item']);
+    });
+
+    it('skips empty items and ends a sequence at an explicit non-numbered paragraph', () => {
+      const item = { runs: [{ text: 'item' }], level: 0 };
+      const body = makeTextBody({
+        listStyle: '<lstStyle><lvl1pPr><buAutoNum type="arabicPeriod"/></lvl1pPr></lstStyle>',
+        paragraphs: [
+          item,
+          { runs: [], level: 0 },
+          item,
+          { ...item, properties: xmlNode('<pPr><buNone/></pPr>') },
+          item,
+        ],
+      });
+      const lines = Array.from(renderToContainer(body).children, (p) => p.textContent);
+      expect(lines).toEqual(['1. item', '', '2. item', 'item', '1. item']);
+    });
+
+    it.each([
+      ['romanLcParenR', 4, 'iv)'],
+      ['romanUcParenR', 4, 'IV)'],
+      ['romanLcParenBoth', 9, '(ix)'],
+      ['romanUcParenBoth', 9, '(IX)'],
+      ['alphaLcParenBoth', 1, '(a)'],
+      ['alphaUcParenBoth', 2, '(B)'],
+      ['alphaLcParenR', 52, 'zz)'],
+      ['alphaUcParenR', 53, 'AAA)'],
+      ['alphaLcPeriod', 28, 'bb.'],
+      ['alphaUcPeriod', 0, 'A.'],
+      ['alphaUcPeriod', 32768, 'A.'],
+    ] as const)('formats %s at %i', (type, start, marker) => {
+      const body = makeTextBody({ paragraphs: [numbered(start, type)] });
+      expect(renderToContainer(body).textContent).toBe(`${marker} item`);
+    });
+
+    it('repeats the letter after Z instead of wrapping around to A', () => {
+      const body = makeTextBody({
+        listStyle: '<lstStyle><lvl1pPr><buAutoNum type="alphaUcPeriod"/></lvl1pPr></lstStyle>',
+        paragraphs: Array.from({ length: 28 }, () => ({ level: 0, runs: [{ text: 'item' }] })),
+      });
+      const lines = Array.from(renderToContainer(body).children, (p) => p.textContent);
+      expect(lines.slice(-4)).toEqual(['Y. item', 'Z. item', 'AA. item', 'BB. item']);
+    });
+
     it('applies alphaUcParenR auto-numbering', () => {
       const body = makeTextBody({
         paragraphs: [

@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Continue numbered lists when PowerPoint repeats `startAt`, restart nested lists under each
+  parent, and render lettered and Roman numeral markers with their original punctuation (#60).
+
 ### Documentation
 
 - Complete v1.4.0 API, security, visibility/background ownership, and validation guidance;
