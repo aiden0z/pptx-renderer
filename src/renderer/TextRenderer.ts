@@ -326,7 +326,10 @@ function mergeParagraphProps(target: MergedParagraphStyle, pPr: SafeXmlNode): vo
     target.bulletAutoNumStartAt = undefined;
     target.bulletAutoNum = buAutoNum.attr('type') || 'arabicPeriod';
     const startAt = buAutoNum.numAttr('startAt');
-    if (startAt !== undefined) target.bulletAutoNumStartAt = startAt;
+    // ST_TextBulletStartAtNum bounds the initial value used for repeated letters.
+    if (startAt !== undefined && Number.isInteger(startAt) && startAt >= 1 && startAt <= 32767) {
+      target.bulletAutoNumStartAt = startAt;
+    }
     target.bulletNone = false;
   }
   const buNone = pPr.child('buNone');
@@ -1174,6 +1177,18 @@ function scheduleExplicitTabLayout(
 // ---------------------------------------------------------------------------
 
 function generateAutoNumber(type: string, num: number): string {
+  const scheme = /^(alpha|roman)(Uc|Lc)(Period|ParenR|ParenBoth)$/.exec(type);
+  if (scheme) {
+    // DrawingML repeats a letter after Z: AA, BB, ..., ZZ, AAA.
+    const value =
+      scheme[1] === 'roman'
+        ? toRoman(num)
+        : String.fromCharCode(65 + ((num - 1) % 26)).repeat(Math.ceil(num / 26));
+    const label = scheme[2] === 'Lc' ? value.toLowerCase() : value;
+    if (scheme[3] === 'ParenBoth') return `(${label})`;
+    return scheme[3] === 'ParenR' ? `${label})` : `${label}.`;
+  }
+
   switch (type) {
     case 'arabicPeriod':
       return `${num}.`;
@@ -1183,18 +1198,6 @@ function generateAutoNumber(type: string, num: number): string {
       return `(${num})`;
     case 'arabicPlain':
       return `${num}`;
-    case 'romanUcPeriod':
-      return `${toRoman(num)}.`;
-    case 'romanLcPeriod':
-      return `${toRoman(num).toLowerCase()}.`;
-    case 'alphaUcPeriod':
-      return `${String.fromCharCode(64 + (((num - 1) % 26) + 1))}.`;
-    case 'alphaLcPeriod':
-      return `${String.fromCharCode(96 + (((num - 1) % 26) + 1))}.`;
-    case 'alphaUcParenR':
-      return `${String.fromCharCode(64 + (((num - 1) % 26) + 1))})`;
-    case 'alphaLcParenR':
-      return `${String.fromCharCode(96 + (((num - 1) % 26) + 1))})`;
     default:
       return `${num}.`;
   }
@@ -1319,7 +1322,7 @@ export function renderTextBody(
     if (lsr !== undefined) lnSpcReduction = lsr; // e.g., 20000 = 20%
   }
 
-  const bulletCounters = new Map<string, number>();
+  const bulletCounters = new Map<number, { type: string; start: number; next: number }>();
   const visibleParagraphIndexes = textBody.paragraphs
     .map((paragraph, index) => ({
       index,
@@ -1505,14 +1508,30 @@ export function renderTextBody(
       placeholder?.type === 'ctrTitle' ||
       placeholder?.type === 'subTitle';
     let bulletPrefix = '';
-    if (!suppressBullet && merged.bulletNone !== true) {
-      if (merged.bulletChar) {
-        bulletPrefix = merged.bulletChar;
-      } else if (merged.bulletAutoNum) {
-        const counterKey = `${level}:${merged.bulletAutoNum}`;
-        const num = merged.bulletAutoNumStartAt ?? bulletCounters.get(counterKey) ?? 1;
-        bulletPrefix = generateAutoNumber(merged.bulletAutoNum, num);
-        bulletCounters.set(counterKey, num + 1);
+    if (!suppressBullet) {
+      // A new parent starts fresh child lists, but a child never advances its parent.
+      for (const depth of bulletCounters.keys()) {
+        if (depth > level) bulletCounters.delete(depth);
+      }
+      const type = merged.bulletAutoNum;
+      if (type && !merged.bulletNone) {
+        // PowerPoint can repeat the same startAt on every item of a sequence.
+        const startAt = merged.bulletAutoNumStartAt;
+        let counter = bulletCounters.get(level);
+        if (
+          !counter ||
+          counter.type !== type ||
+          (startAt !== undefined && counter.start !== startAt)
+        ) {
+          const start = startAt ?? 1;
+          counter = { type, start, next: start };
+          bulletCounters.set(level, counter);
+        }
+        bulletPrefix = generateAutoNumber(type, counter.next);
+        counter.next++;
+      } else {
+        bulletCounters.delete(level);
+        if (!merged.bulletNone && merged.bulletChar) bulletPrefix = merged.bulletChar;
       }
     }
 
